@@ -49,6 +49,8 @@ function toolCallLabel(name: string): string {
     if (name === "courtlistener_read_case") return "Reading case...";
     if (name === "courtlistener_verify_citations")
         return "Verifying citations...";
+    if (name === "web_search") return "Searching the web...";
+    if (name === "web_read") return "Reading web pages...";
     return name ? `Running ${name}...` : "Working...";
 }
 
@@ -2224,6 +2226,84 @@ export function AssistantMessage({
                             : event.error
                               ? "Citation verification failed"
                               : `Verified ${citationLabel}`
+                    }
+                    detail={detail}
+                    isStreaming={!!event.isStreaming}
+                    hasError={!!event.error}
+                    showConnector={showConnector}
+                    items={items.length > 0 ? items : undefined}
+                />
+            );
+        }
+        if (event.type === "web_search") {
+            const count = event.result_count ?? 0;
+            const detail = event.isStreaming
+                ? event.query
+                    ? `for "${event.query}"`
+                    : undefined
+                : event.error
+                  ? event.error
+                  : `${count} ${count === 1 ? "result" : "results"}${event.query ? ` for "${event.query}"` : ""}`;
+            const items: CourtListenerBlockItem[] =
+                event.results?.map((r) => {
+                    let domain = r.url;
+                    try {
+                        domain = new URL(r.url).hostname.replace(/^www\./, "");
+                    } catch {
+                        /* keep raw url */
+                    }
+                    return {
+                        caseName: r.title || domain,
+                        citation: r.title ? domain : null,
+                        url: r.url || null,
+                    };
+                }) ?? [];
+            return (
+                <CourtListenerBlock
+                    key={globalIdx}
+                    label={
+                        event.isStreaming
+                            ? "Searching the web"
+                            : event.error
+                              ? "Web search failed"
+                              : "Searched the web"
+                    }
+                    detail={detail}
+                    isStreaming={!!event.isStreaming}
+                    hasError={!!event.error}
+                    showConnector={showConnector}
+                    items={items.length > 0 ? items : undefined}
+                />
+            );
+        }
+        if (event.type === "web_read") {
+            const read = event.read_count ?? 0;
+            const failed = event.failed_count ?? 0;
+            const detail = event.isStreaming
+                ? undefined
+                : event.error
+                  ? event.error
+                  : `${read} ${read === 1 ? "page" : "pages"}${failed ? `, ${failed} failed` : ""}`;
+            const items: CourtListenerBlockItem[] = (event.urls ?? []).map(
+                (url) => {
+                    let domain = url;
+                    try {
+                        domain = new URL(url).hostname.replace(/^www\./, "");
+                    } catch {
+                        /* keep raw url */
+                    }
+                    return { caseName: domain, citation: null, url };
+                },
+            );
+            return (
+                <CourtListenerBlock
+                    key={globalIdx}
+                    label={
+                        event.isStreaming
+                            ? "Reading web pages"
+                            : event.error
+                              ? "Web read failed"
+                              : "Read web pages"
                     }
                     detail={detail}
                     isStreaming={!!event.isStreaming}

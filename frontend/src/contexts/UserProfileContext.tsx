@@ -61,6 +61,7 @@ const API_KEY_PROVIDERS: ApiKeyProvider[] = [
     "openai",
     "openrouter",
     "courtlistener",
+    "tavily",
 ];
 
 function emptyApiKeys(): ApiKeyState {
@@ -70,6 +71,7 @@ function emptyApiKeys(): ApiKeyState {
         openai: { configured: false, source: null },
         openrouter: { configured: false, source: null },
         courtlistener: { configured: false, source: null },
+        tavily: { configured: false, source: null },
     };
 }
 

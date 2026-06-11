@@ -200,6 +200,26 @@ export type AssistantEvent =
       isStreaming?: boolean;
     }
   | {
+      type: "web_search";
+      query: string;
+      result_count?: number;
+      results?: {
+        title: string;
+        url: string;
+        published_date?: string | null;
+      }[];
+      error?: string;
+      isStreaming?: boolean;
+    }
+  | {
+      type: "web_read";
+      urls: string[];
+      read_count?: number;
+      failed_count?: number;
+      error?: string;
+      isStreaming?: boolean;
+    }
+  | {
       type: "case_citation";
       cluster_id: number | null;
       case_name: string | null;

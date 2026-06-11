@@ -656,6 +656,96 @@ export function useAssistantChat({
               continue;
             }
 
+            if (data.type === "web_search_start") {
+              pushEvent({
+                type: "web_search",
+                query: (data.query as string) ?? "",
+                isStreaming: true,
+              });
+              continue;
+            }
+
+            if (data.type === "web_search") {
+              updateMatchingEvent(
+                (e) =>
+                  e.type === "web_search" &&
+                  e.query === (data.query as string) &&
+                  !!e.isStreaming,
+                () => ({
+                  type: "web_search",
+                  query: (data.query as string) ?? "",
+                  result_count:
+                    typeof data.result_count === "number"
+                      ? (data.result_count as number)
+                      : 0,
+                  results: Array.isArray(data.results)
+                    ? (data.results as unknown[]).map((r) => {
+                        const row = r as Record<string, unknown>;
+                        return {
+                          title: typeof row.title === "string" ? row.title : "",
+                          url: typeof row.url === "string" ? row.url : "",
+                          published_date:
+                            typeof row.published_date === "string"
+                              ? row.published_date
+                              : null,
+                        };
+                      })
+                    : undefined,
+                  error:
+                    typeof data.error === "string"
+                      ? (data.error as string)
+                      : undefined,
+                  isStreaming: false,
+                }),
+              );
+              pushThinkingPlaceholder();
+              continue;
+            }
+
+            if (data.type === "web_read_start") {
+              pushEvent({
+                type: "web_read",
+                urls: Array.isArray(data.urls)
+                  ? (data.urls as unknown[]).filter(
+                      (value: unknown): value is string =>
+                        typeof value === "string",
+                    )
+                  : [],
+                isStreaming: true,
+              });
+              continue;
+            }
+
+            if (data.type === "web_read") {
+              updateMatchingEvent(
+                (e) => e.type === "web_read" && !!e.isStreaming,
+                () => ({
+                  type: "web_read",
+                  urls: Array.isArray(data.urls)
+                    ? (data.urls as unknown[]).filter(
+                        (value: unknown): value is string =>
+                          typeof value === "string",
+                      )
+                    : [],
+                  read_count:
+                    typeof data.read_count === "number"
+                      ? (data.read_count as number)
+                      : 0,
+                  failed_count:
+                    typeof data.failed_count === "number"
+                      ? (data.failed_count as number)
+                      : 0,
+                  error:
+                    typeof data.error === "string"
+                      ? (data.error as string)
+                      : undefined,
+                  isStreaming: false,
+                }),
+              );
+              pushThinkingPlaceholder();
+              continue;
+            }
+
             if (data.type === "courtlistener_get_cases_start") {
               pushEvent({
                 type: "courtlistener_get_cases",

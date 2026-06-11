@@ -30,6 +30,13 @@ import {
   type CaseCitationEvent,
   type CourtlistenerToolEvent,
 } from "./legalSourcesTools/courtlistenerTools";
+import { tavilySearch, tavilyExtract } from "./webSearch";
+import {
+  WEB_SEARCH_SYSTEM_PROMPT,
+  WEB_SEARCH_TOOL_NAMES,
+  WEB_SEARCH_TOOLS,
+  type WebSearchToolEvent,
+} from "./legalSourcesTools/webSearchTools";
 import {
   streamChatWithTools,
   resolveModel,
@@ -151,6 +158,8 @@ WORKFLOWS:
 When a user message begins with a [Workflow: <title> (id: <id>)] marker, the user has selected a workflow and you MUST apply it. Immediately call the read_workflow tool with that exact id to load the workflow's full prompt, then follow those instructions for the current turn. Do this before producing any other output or calling any other tools (aside from any document reads the workflow requires). Do not ask the user to confirm — the selection itself is the instruction to apply the workflow.
 
 ${COURTLISTENER_SYSTEM_PROMPT}
+
+${WEB_SEARCH_SYSTEM_PROMPT}
 DOCUMENT NAMING IN PROSE:
 The chat-local labels ("doc-0", "doc-1", "doc-N", …) are internal handles for tool calls and citation JSON ONLY. NEVER write them in your prose response or in any text the user reads — not in body text, not in headings, not in lists, not in tool-activity descriptions. The user does not know what "doc-0" means and seeing it is jarring. When referring to a document in prose, always use its filename (e.g. "the NDA draft" or "nda_v1.docx"). This rule applies to every word streamed back to the user; the only places "doc-N" identifiers are allowed are inside tool-call arguments and inside the <CITATIONS> JSON block's "doc_id" field.
 
@@ -2291,6 +2300,7 @@ export async function runToolCalls(
   docsEdited: DocEditedResult[];
   courtlistenerEvents: CourtlistenerToolEvent[];
   caseCitationEvents: CaseCitationEvent[];
+  webSearchEvents: WebSearchToolEvent[];
 }> {
   const toolResults: unknown[] = [];
   const docsRead: { filename: string; document_id?: string }[] = [];
@@ -2305,6 +2315,7 @@ export async function runToolCalls(
   const docsEdited: DocEditedResult[] = [];
   const courtlistenerEvents: CourtlistenerToolEvent[] = [];
   const caseCitationEvents: CaseCitationEvent[] = [];
+  const webSearchEvents: WebSearchToolEvent[] = [];
   const courtState: CourtlistenerTurnState =
     courtlistenerState ??
     {
@@ -3058,6 +3069,117 @@ export async function runToolCalls(
           }),
         });
       }
+    } else if (tc.function.name === WEB_SEARCH_TOOL_NAMES.search) {
+      const query = typeof args.query === "string" ? args.query : "";
+      write(`data: ${JSON.stringify({ type: "web_search_start", query })}\n\n`);
+      try {
+        const topic = args.topic === "news" ? "news" : "general";
+        const result = await tavilySearch({
+          query,
+          topic,
+          days: typeof args.days === "number" ? args.days : undefined,
+          maxResults:
+            typeof args.max_results === "number" ? args.max_results : undefined,
+          searchDepth: args.search_depth === "advanced" ? "advanced" : "basic",
+          includeDomains: Array.isArray(args.include_domains)
+            ? (args.include_domains as unknown[]).filter(
+                (d): d is string => typeof d === "string",
+              )
+            : undefined,
+          excludeDomains: Array.isArray(args.exclude_domains)
+            ? (args.exclude_domains as unknown[]).filter(
+                (d): d is string => typeof d === "string",
+              )
+            : undefined,
+          apiKey: apiKeys?.tavily,
+        });
+        const event: WebSearchToolEvent = {
+          type: "web_search",
+          query,
+          result_count: result.results.length,
+          results: result.results.map((r) => ({
+            title: r.title,
+            url: r.url,
+            published_date: r.published_date ?? null,
+          })),
+          ...(result.error ? { error: result.error } : {}),
+        };
+        write(`data: ${JSON.stringify(event)}\n\n`);
+        webSearchEvents.push(event);
+        toolResults.push({
+          role: "tool",
+          tool_call_id: tc.id,
+          content: JSON.stringify({
+            query: result.query,
+            results: result.results,
+            ...(result.error ? { error: result.error } : {}),
+          }),
+        });
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : "Web search failed.";
+        const event: WebSearchToolEvent = {
+          type: "web_search",
+          query,
+          result_count: 0,
+          error: message,
+        };
+        write(`data: ${JSON.stringify(event)}\n\n`);
+        webSearchEvents.push(event);
+        toolResults.push({
+          role: "tool",
+          tool_call_id: tc.id,
+          content: JSON.stringify({ error: message }),
+        });
+      }
+    } else if (tc.function.name === WEB_SEARCH_TOOL_NAMES.read) {
+      const urls = Array.isArray(args.urls)
+        ? (args.urls as unknown[]).filter(
+            (u): u is string => typeof u === "string" && u.trim().length > 0,
+          )
+        : [];
+      write(`data: ${JSON.stringify({ type: "web_read_start", urls })}\n\n`);
+      try {
+        const result = await tavilyExtract({
+          urls,
+          extractDepth: args.extract_depth === "advanced" ? "advanced" : "basic",
+          apiKey: apiKeys?.tavily,
+        });
+        const event: WebSearchToolEvent = {
+          type: "web_read",
+          urls,
+          read_count: result.results.length,
+          failed_count: result.failed_results.length,
+          ...(result.error ? { error: result.error } : {}),
+        };
+        write(`data: ${JSON.stringify(event)}\n\n`);
+        webSearchEvents.push(event);
+        toolResults.push({
+          role: "tool",
+          tool_call_id: tc.id,
+          content: JSON.stringify({
+            results: result.results,
+            failed_results: result.failed_results,
+            ...(result.error ? { error: result.error } : {}),
+          }),
+        });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "Web read failed.";
+        const event: WebSearchToolEvent = {
+          type: "web_read",
+          urls,
+          read_count: 0,
+          failed_count: urls.length,
+          error: message,
+        };
+        write(`data: ${JSON.stringify(event)}\n\n`);
+        webSearchEvents.push(event);
+        toolResults.push({
+          role: "tool",
+          tool_call_id: tc.id,
+          content: JSON.stringify({ error: message }),
+        });
+      }
     } else if (tc.function.name === "edit_document" && docIndex) {
       const rawDocId = args.doc_id as string;
       const editsRaw = args.edits as unknown[] | undefined;
@@ -3608,6 +3730,7 @@ export async function runToolCalls(
     docsEdited,
     courtlistenerEvents,
     caseCitationEvents,
+    webSearchEvents,
   };
 }
 
@@ -3785,6 +3908,7 @@ type AssistantEvent =
     }
   | CaseCitationEvent
   | CourtlistenerToolEvent
+  | WebSearchToolEvent
   | { type: "case_opinions"; cluster_id: number; case: unknown }
   | { type: "content"; text: string }
   | { type: "error"; message: string };
@@ -3866,7 +3990,14 @@ export async function runLLMStream(params: {
     signal,
     projectId,
   } = params;
-  const researchTools = includeResearchTools ? COURTLISTENER_TOOLS : [];
+  // Only offer the web tools when a Tavily key is resolvable (per-user or
+  // env); otherwise the model would call a tool that always errors.
+  const webSearchEnabled = !!(
+    apiKeys?.tavily?.trim() || process.env.TAVILY_API_KEY?.trim()
+  );
+  const researchTools = includeResearchTools
+    ? [...COURTLISTENER_TOOLS, ...(webSearchEnabled ? WEB_SEARCH_TOOLS : [])]
+    : [];
   const baseTools = [...TOOLS, ...researchTools, ...WORKFLOW_TOOLS];
   const activeTools = extraTools?.length
     ? [...baseTools, ...extraTools]
@@ -4073,6 +4204,7 @@ export async function runLLMStream(params: {
           docsEdited,
           courtlistenerEvents,
           caseCitationEvents,
+          webSearchEvents,
         } = await runToolCalls(
           toolCalls,
           docStore,
@@ -4143,6 +4275,9 @@ export async function runLLMStream(params: {
           events.push(event);
         }
         for (const event of caseCitationEvents) {
+          events.push(event);
+        }
+        for (const event of webSearchEvents) {
           events.push(event);
         }
 

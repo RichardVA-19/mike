@@ -69,6 +69,9 @@ COURTLISTENER_API_TOKEN=your-courtlistener-token
 
 # Optional: use locally imported CourtListener bulk data for faster case reads.
 COURTLISTENER_BULK_DATA_ENABLED=false
+
+# Optional: enables live web search (web_search / web_read) via Tavily.
+TAVILY_API_KEY=your-tavily-key
 ```
 
 Create `frontend/.env.local`:
@@ -98,6 +101,19 @@ Bulk data is optional. When `COURTLISTENER_BULK_DATA_ENABLED=true`, Mike first t
 - cached opinion JSON is read from the R2 prefix `courtlistener/opinions/by-cluster/{clusterId}/{opinionId}.json`
 
 If you do not import bulk data, leave `COURTLISTENER_BULK_DATA_ENABLED=false`; live CourtListener tools still work with a valid token, subject to CourtListener rate limits.
+
+## Web Search Integration
+
+Mike can search the live web for current events, recent developments, and secondary sources via [Tavily](https://tavily.com). This adds two assistant tools:
+
+- `web_search` — query the web and return ranked results with title, URL, a relevant content snippet, and (for news) a published date.
+- `web_read` — fetch the cleaned full text of specific result URLs when snippets are not enough.
+
+Web sources are cited inline as normal markdown links; they are kept separate from the case-law citation panel, which remains reserved for verbatim opinion text. The assistant is instructed to use CourtListener (not web search) for US case law.
+
+To enable web search, set `TAVILY_API_KEY` in `backend/.env` and restart the backend. Users can also add their own Tavily key from **Account > Models & API Keys** when the instance does not provide one globally. Without any key, the web tools are disabled.
+
+Existing OSS deployments must apply `backend/oss-migrations/20260611_add_tavily_provider.sql` before users can store a per-user Tavily key (it widens the `user_api_keys` provider constraint). The env-var path works without the migration.
 
 ## Install
 

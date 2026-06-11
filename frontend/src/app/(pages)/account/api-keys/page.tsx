@@ -46,6 +46,13 @@ const OTHER_API_KEY_FIELDS = [
         description:
             "Add a CourtListener API key if you want the latest CourtListener data. Otherwise, Mike will use the bulk data hosted by us.",
     },
+    {
+        provider: "tavily",
+        label: "Tavily API Key",
+        placeholder: "tvly-...",
+        description:
+            "Add a Tavily API key to enable live web search. Without a key (here or in the server .env), the web_search and web_read tools are disabled.",
+    },
 ] as const;
 
 export default function ApiKeysPage() {
